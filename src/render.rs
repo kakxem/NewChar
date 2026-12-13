@@ -1,0 +1,177 @@
+use crate::config::{parse_hex_color, ThemeConfig};
+use cairo::{Context, Format, ImageSurface};
+use pango::FontDescription;
+use std::f64::consts::PI;
+
+pub struct RenderedPopup {
+    pub width: i32,
+    pub height: i32,
+    pub scale: i32,
+    pub data: Vec<u8>,
+}
+
+fn color_or(hex: &str, fallback: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
+    parse_hex_color(hex).unwrap_or(fallback)
+}
+
+fn rounded_rect(cr: &Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -PI / 2.0, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI / 2.0);
+    cr.arc(x + r, y + h - r, r, PI / 2.0, PI);
+    cr.arc(x + r, y + r, r, PI, 3.0 * PI / 2.0);
+    cr.close_path();
+}
+
+/// Measures per-cell widths so single glyphs stay uniform (`min_cell_w`)
+/// while longer words, symbols, or kaomoji expand cleanly with padding.
+fn measure_cell_widths(variants: &[String], char_font: &FontDescription, min_cell_w: i32) -> Vec<i32> {
+    let cell_pad_x = 12;
+    let probe = ImageSurface::create(Format::ARgb32, 1, 1)
+        .expect("failed to create probe ImageSurface");
+    let cr = Context::new(&probe).expect("failed to create probe Context");
+
+    variants
+        .iter()
+        .map(|text| {
+            let layout = pangocairo::functions::create_layout(&cr);
+            layout.set_font_description(Some(char_font));
+            layout.set_text(text);
+            let (tw, _th) = layout.pixel_size();
+            (tw + cell_pad_x * 2).max(min_cell_w)
+        })
+        .collect()
+}
+
+/// Renders a themed macOS-style accent/snippet picker pill into a HiDPI ARGB8888 buffer.
+pub fn render_popup(
+    variants: &[String],
+    selected: usize,
+    theme: &ThemeConfig,
+    scale: i32,
+) -> RenderedPopup {
+    let scale = scale.max(1);
+    let min_cell_w = 46;
+    let cell_h = 56;
+    let pad = 8;
+    let gap = 4;
+
+    let char_font =
+        FontDescription::from_string(&format!("{} Bold {}", theme.font, theme.font_size));
+    let num_font =
+        FontDescription::from_string(&format!("{} {}", theme.font, theme.number_font_size));
+
+    let cell_widths = if variants.is_empty() {
+        vec![min_cell_w]
+    } else {
+        measure_cell_widths(variants, &char_font, min_cell_w)
+    };
+
+    let total_cells_w: i32 = cell_widths.iter().sum();
+    let total_gaps_w = ((cell_widths.len() as i32) - 1).max(0) * gap;
+    let logical_w = pad * 2 + total_cells_w + total_gaps_w;
+    let logical_h = pad * 2 + cell_h;
+    let width = logical_w * scale;
+    let height = logical_h * scale;
+
+    let bg = color_or(&theme.background, (0.043, 0.055, 0.078, 0.96));
+    let border = color_or(&theme.border, (0.122, 0.141, 0.188, 0.9));
+    let text_col = color_or(&theme.text, (0.902, 0.882, 0.812, 1.0));
+    let num_col = color_or(&theme.number, (0.361, 0.404, 0.451, 1.0));
+    let sel_bg = color_or(&theme.selected_background, (1.0, 0.706, 0.329, 1.0));
+    let sel_text = color_or(&theme.selected_text, (0.043, 0.055, 0.078, 1.0));
+    let sel_num = color_or(&theme.selected_number, (0.043, 0.055, 0.078, 0.8));
+
+    let mut surface = ImageSurface::create(Format::ARgb32, width, height)
+        .expect("failed to create cairo ImageSurface");
+
+    {
+        let cr = Context::new(&surface).expect("failed to create cairo Context");
+        cr.scale(scale as f64, scale as f64);
+
+        // Transparent clear
+        cr.set_operator(cairo::Operator::Clear);
+        cr.paint().unwrap();
+        cr.set_operator(cairo::Operator::Over);
+
+        // Background pill
+        rounded_rect(
+            &cr,
+            1.0,
+            1.0,
+            (logical_w - 2) as f64,
+            (logical_h - 2) as f64,
+            theme.border_radius,
+        );
+        cr.set_source_rgba(bg.0, bg.1, bg.2, bg.3);
+        cr.fill_preserve().unwrap();
+
+        // Subtle border
+        cr.set_source_rgba(border.0, border.1, border.2, border.3);
+        cr.set_line_width(1.5);
+        cr.stroke().unwrap();
+
+        let cell_radius = (theme.border_radius - 3.0).max(3.0);
+        let mut cursor_x = pad as f64;
+
+        for (i, ch) in variants.iter().enumerate() {
+            let cell_w = cell_widths[i] as f64;
+            let x = cursor_x;
+            let y = pad as f64;
+            let is_sel = i == selected;
+
+            if is_sel {
+                rounded_rect(&cr, x, y, cell_w, cell_h as f64, cell_radius);
+                cr.set_source_rgba(sel_bg.0, sel_bg.1, sel_bg.2, sel_bg.3);
+                cr.fill().unwrap();
+            }
+
+            // Character / word / kaomoji glyph
+            let layout = pangocairo::functions::create_layout(&cr);
+            layout.set_font_description(Some(&char_font));
+            layout.set_text(ch);
+            let (tw, _th) = layout.pixel_size();
+            cr.move_to(x + (cell_w - tw as f64) / 2.0, y + 6.0);
+            let fg = if is_sel { sel_text } else { text_col };
+            cr.set_source_rgba(fg.0, fg.1, fg.2, fg.3);
+            pangocairo::functions::show_layout(&cr, &layout);
+
+            // Number label (1..9)
+            let num_layout = pangocairo::functions::create_layout(&cr);
+            num_layout.set_font_description(Some(&num_font));
+            let label = format!("{}", i + 1);
+            num_layout.set_text(&label);
+            let (nw, _nh) = num_layout.pixel_size();
+            cr.move_to(x + (cell_w - nw as f64) / 2.0, y + 36.0);
+            let nfg = if is_sel { sel_num } else { num_col };
+            cr.set_source_rgba(nfg.0, nfg.1, nfg.2, nfg.3);
+            pangocairo::functions::show_layout(&cr, &num_layout);
+
+            cursor_x += cell_w + gap as f64;
+        }
+    }
+
+    surface.flush();
+    let data = surface.data().expect("surface data").to_vec();
+    RenderedPopup {
+        width,
+        height,
+        scale,
+        data,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expands_width_for_long_words_and_kaomoji() {
+        let theme = ThemeConfig::default();
+        let short = render_popup(&["á".into(), "à".into()], 0, &theme, 1);
+        let long = render_popup(&["¯\\_(ツ)_/¯".into(), "hello world".into()], 0, &theme, 1);
+        assert!(long.width > short.width * 2);
+        assert_eq!(short.height, long.height);
+    }
+}

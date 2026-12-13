@@ -1,0 +1,23 @@
+[package]
+name = "newchar"
+version = "2.0.0"
+edition = "2021"
+description = "macOS-style press-and-hold character picker for Wayland (zwp_input_method_v2)"
+license = "MIT"
+repository = "https://github.com/kakxem/NewChar"
+
+[[bin]]
+name = "newchar"
+path = "src/main.rs"
+
+[dependencies]
+wayland-client = "0.31"
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+xkbcommon = "0.8"
+cairo-rs = "0.20"
+pango = "0.20"
+pangocairo = "0.20"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+dirs = "6"
