@@ -85,6 +85,10 @@ pub fn render_popup(
     let height = logical_h * scale;
 
     let bg = color_or(&theme.background, (0.043, 0.055, 0.078, 0.96));
+    let bg_alpha = theme
+        .background_opacity
+        .filter(|alpha| alpha.is_finite())
+        .map_or(bg.3, |alpha| alpha.clamp(0.0, 1.0));
     let border = color_or(&theme.border, (0.122, 0.141, 0.188, 0.9));
     let text_col = color_or(&theme.text, (0.902, 0.882, 0.812, 1.0));
     let num_col = color_or(&theme.number, (0.361, 0.404, 0.451, 1.0));
@@ -113,7 +117,7 @@ pub fn render_popup(
             (logical_h - 2) as f64,
             theme.border_radius,
         );
-        cr.set_source_rgba(bg.0, bg.1, bg.2, bg.3);
+        cr.set_source_rgba(bg.0, bg.1, bg.2, bg_alpha);
         cr.fill_preserve().unwrap();
 
         // Subtle border
@@ -190,6 +194,28 @@ mod tests {
             // Sample the selection background away from the glyph and corners.
             let pixel = ((8 + row * 60 + 28) * 162 + 8 + col * 50 + 5) * 4;
             assert_eq!(&popup.data[pixel..pixel + 4], &0xffffb454_u32.to_ne_bytes());
+        }
+    }
+
+    #[test]
+    fn background_opacity_overrides_only_the_backdrop() {
+        let config = crate::config::Config::from_toml("[theme]\nbackground_opacity = 0.5").unwrap();
+        let mut theme = config.theme;
+        let cases = [
+            (None, 245),
+            (theme.background_opacity, 128),
+            (Some(-0.1), 0),
+            (Some(1.2), 255),
+        ];
+        for (opacity, expected) in cases {
+            theme.background_opacity = opacity;
+            let popup = render_popup(&["a".into()], 0, &theme, 1);
+            let alpha = |x: usize| {
+                let offset = (36 * popup.width as usize + x) * 4;
+                u32::from_ne_bytes(popup.data[offset..offset + 4].try_into().unwrap()) >> 24
+            };
+            assert_eq!(alpha(4), expected);
+            assert_eq!(alpha(13), 255);
         }
     }
 

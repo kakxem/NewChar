@@ -48,6 +48,8 @@ impl PopupLayout {
 pub struct ThemeConfig {
     pub layout: PopupLayout,
     pub background: String,
+    /// Override the background color's alpha without fading text or selection.
+    pub background_opacity: Option<f64>,
     pub border: String,
     pub text: String,
     pub number: String,
@@ -79,6 +81,7 @@ impl Default for ThemeConfig {
         Self {
             layout: PopupLayout::Horizontal,
             background: "#0b0e14f5".into(),
+            background_opacity: None,
             border: "#1f2430e6".into(),
             text: "#e6e1cf".into(),
             number: "#5c6773".into(),
