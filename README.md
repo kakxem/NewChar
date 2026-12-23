@@ -48,6 +48,7 @@ Colors accept `#RGB`, `#RRGGBB`, or `#RRGGBBAA` (hex with alpha).
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
+| `layout` | `"horizontal"` | Set to `"numpad"` for a 3×3 grid matching a physical keypad (top row 7–9, middle 4–6, bottom 1–3). Use `↑` and `↓` to cycle within a column. Unused positions stay blank. Lists longer than nine use the horizontal layout. |
 | `background` | `"#0b0e14f5"` | Popup background color. |
 | `border` | `"#1f2430e6"` | Popup border color. |
 | `text` | `"#e6e1cf"` | Unselected item text color. |

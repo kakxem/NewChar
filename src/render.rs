@@ -68,10 +68,19 @@ pub fn render_popup(
         measure_cell_widths(variants, &char_font, min_cell_w)
     };
 
-    let total_cells_w: i32 = cell_widths.iter().sum();
-    let total_gaps_w = ((cell_widths.len() as i32) - 1).max(0) * gap;
-    let logical_w = pad * 2 + total_cells_w + total_gaps_w;
-    let logical_h = pad * 2 + cell_h;
+    // Keep every custom variant accessible if the list exceeds the keypad.
+    let numpad = theme.layout.uses_numpad(variants.len());
+    let (columns, rows) = if numpad {
+        let mut widths = vec![min_cell_w; 3];
+        for (i, width) in cell_widths.iter().enumerate() {
+            widths[i % 3] = widths[i % 3].max(*width);
+        }
+        (widths, 3)
+    } else {
+        (cell_widths, 1)
+    };
+    let logical_w = pad * 2 + columns.iter().sum::<i32>() + (columns.len() as i32 - 1) * gap;
+    let logical_h = pad * 2 + rows * cell_h + (rows - 1) * gap;
     let width = logical_w * scale;
     let height = logical_h * scale;
 
@@ -116,9 +125,14 @@ pub fn render_popup(
         let mut cursor_x = pad as f64;
 
         for (i, ch) in variants.iter().enumerate() {
-            let cell_w = cell_widths[i] as f64;
+            let col = i % columns.len();
+            if col == 0 {
+                cursor_x = pad as f64;
+            }
+            let row = rows - 1 - (i / columns.len()) as i32;
+            let cell_w = columns[col] as f64;
             let x = cursor_x;
-            let y = pad as f64;
+            let y = (pad + row * (cell_h + gap)) as f64;
             let is_sel = i == selected;
 
             if is_sel {
@@ -165,6 +179,19 @@ pub fn render_popup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numpad_matches_physical_keys_even_with_missing_variants() {
+        let config = crate::config::Config::from_toml("[theme]\nlayout = 'numpad'").unwrap();
+        let variants = vec!["a".to_string(); 9];
+        for (selected, col, row) in [(0, 0, 2), (4, 1, 1), (8, 2, 0)] {
+            let popup = render_popup(&variants[..=selected], selected, &config.theme, 1);
+            assert_eq!((popup.width, popup.height), (162, 192));
+            // Sample the selection background away from the glyph and corners.
+            let pixel = ((8 + row * 60 + 28) * 162 + 8 + col * 50 + 5) * 4;
+            assert_eq!(&popup.data[pixel..pixel + 4], &0xffffb454_u32.to_ne_bytes());
+        }
+    }
 
     #[test]
     fn expands_width_for_long_words_and_kaomoji() {

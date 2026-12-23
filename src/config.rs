@@ -30,9 +30,23 @@ pub struct GeneralConfig {
     pub inherit_default_chars: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PopupLayout {
+    Horizontal,
+    Numpad,
+}
+
+impl PopupLayout {
+    pub fn uses_numpad(self, count: usize) -> bool {
+        self == Self::Numpad && count <= 9
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeConfig {
+    pub layout: PopupLayout,
     pub background: String,
     pub border: String,
     pub text: String,
@@ -63,6 +77,7 @@ impl Default for ThemeConfig {
     fn default() -> Self {
         // Ayu dark defaults matching kakxem's palette
         Self {
+            layout: PopupLayout::Horizontal,
             background: "#0b0e14f5".into(),
             border: "#1f2430e6".into(),
             text: "#e6e1cf".into(),

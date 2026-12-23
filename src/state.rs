@@ -18,6 +18,8 @@ pub const KEY_KP1: u32 = 79;
 pub const KEY_KP2: u32 = 80;
 pub const KEY_KP3: u32 = 81;
 pub const KEY_KPENTER: u32 = 96;
+pub const KEY_UP: u32 = 103;
+pub const KEY_DOWN: u32 = 108;
 pub const KEY_LEFT: u32 = 105;
 pub const KEY_RIGHT: u32 = 106;
 
@@ -223,7 +225,7 @@ impl StateMachine {
             Mode::Popup {
                 trigger_keycode,
                 variants,
-                mut selected,
+                selected,
             } => {
                 if !pressed {
                     // Keep popup open after releasing trigger key (macOS-style)
@@ -247,47 +249,35 @@ impl StateMachine {
                     }
                 }
 
+                let count = variants.len();
+                let grid = config.theme.layout.uses_numpad(count);
+                let next = match key {
+                    KEY_LEFT => Some((selected + count - 1) % count),
+                    KEY_RIGHT => Some((selected + 1) % count),
+                    KEY_UP | KEY_DOWN if grid => {
+                        // Index 0 is at the bottom left. Wrap within the occupied column.
+                        let col = selected % 3;
+                        let rows = (count - col).div_ceil(3);
+                        let step = if key == KEY_UP { 1 } else { rows - 1 };
+                        Some(col + 3 * ((selected / 3 + step) % rows))
+                    }
+                    k if k == trigger_keycode => Some((selected + 1) % count),
+                    _ => None,
+                };
+                if let Some(selected) = next {
+                    actions.push(Action::ShowPopup {
+                        variants: variants.clone(),
+                        selected,
+                    });
+                    self.mode = Mode::Popup {
+                        trigger_keycode,
+                        variants,
+                        selected,
+                    };
+                    return actions;
+                }
+
                 match key {
-                    KEY_LEFT => {
-                        selected = if selected == 0 {
-                            variants.len() - 1
-                        } else {
-                            selected - 1
-                        };
-                        actions.push(Action::ShowPopup {
-                            variants: variants.clone(),
-                            selected,
-                        });
-                        self.mode = Mode::Popup {
-                            trigger_keycode,
-                            variants,
-                            selected,
-                        };
-                    }
-                    KEY_RIGHT => {
-                        selected = (selected + 1) % variants.len();
-                        actions.push(Action::ShowPopup {
-                            variants: variants.clone(),
-                            selected,
-                        });
-                        self.mode = Mode::Popup {
-                            trigger_keycode,
-                            variants,
-                            selected,
-                        };
-                    }
-                    k if k == trigger_keycode => {
-                        selected = (selected + 1) % variants.len();
-                        actions.push(Action::ShowPopup {
-                            variants: variants.clone(),
-                            selected,
-                        });
-                        self.mode = Mode::Popup {
-                            trigger_keycode,
-                            variants,
-                            selected,
-                        };
-                    }
                     KEY_ENTER | KEY_KPENTER | KEY_SPACE => {
                         actions.push(Action::HidePopup);
                         actions.push(Action::ReplaceBase {
@@ -359,6 +349,35 @@ mod tests {
                 }
             ]
         );
+    }
+
+    #[test]
+    fn vertical_arrows_wrap_within_occupied_numpad_columns() {
+        let mut cfg = test_config();
+        cfg.theme.layout = crate::config::PopupLayout::Numpad;
+        let mut sm = StateMachine::new(&cfg);
+        let now = Instant::now();
+        sm.handle_key(1, 30, true, Some('a'), false, &cfg, now);
+        sm.check_timer(now + Duration::from_millis(300), 2);
+
+        // 'a' has eight variants, so the third column has only 3 and 6.
+        for (key, digit) in [
+            (KEY_UP, 4),
+            (KEY_UP, 7),
+            (KEY_UP, 1),
+            (KEY_DOWN, 7),
+            (KEY_DOWN, 4),
+            (KEY_RIGHT, 5),
+            (KEY_RIGHT, 6),
+            (KEY_UP, 3),
+            (KEY_DOWN, 6),
+        ] {
+            let actions = sm.handle_key(3, key, true, None, false, &cfg, now);
+            assert!(matches!(
+                actions.as_slice(),
+                [Action::ShowPopup { selected, .. }] if *selected + 1 == digit
+            ));
+        }
     }
 
     #[test]
